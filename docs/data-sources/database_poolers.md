@@ -99,6 +99,8 @@ Read-Only:
 - `public_addresses` (Attributes List) Listeners of the pooler on the public EIP of the database. (see [below for nested schema](#nestedatt--poolers--public_addresses))
 - `public_endpoints` (List of String) `<ip>:<port>` on the public EIP
 - `ready_instances` (Number) Ready PgBouncer pods
+- `ro_fallback_active` (Boolean) ro: reads from the primary right now (no ready replica)
+- `ro_fallback_to_primary` (Boolean) ro: reads from the primary (read-only) while there is no ready replica
 - `role` (String) `rw`, `ro` or `r`
 - `vpc_endpoint` (String) `<ip>:<port>` in the VPC
 - `vpc_ip` (String) IP of the VPC listener

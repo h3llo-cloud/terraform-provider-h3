@@ -7,6 +7,101 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-13
+
+IAM в Terraform: группы, привязки ролей, политики, роли на ресурс и кастомные роли, CI-федерация по OIDC. Группы,
+привязки и политики уже сохраняются, но решения о доступе пока не меняют: публикация в PDP на pub выключена.
+
+### Security
+
+- Сборка и релизные бинарники на Go 1.26.12 (GO-2026-7049, GO-2026-7051, GO-2026-7052 в `net/http`).
+
+### Added
+
+- **Группы и привязки ролей IAM (h3iam, волна B)**: `h3_iam_group`, `h3_iam_group_member`, `h3_iam_access_binding`;
+  data `h3_iam_groups`, `h3_iam_roles`, `h3_iam_whoami` (`/api/iam/v1/workspaces/{ws}/groups`, `/access-bindings`,
+  `GET /api/iam/v1/roles`, `GET /api/iam/v1/whoami`). Группа: `name` (как метка DNS, изменение пересоздаёт),
+  `description` (меняется на месте), вычисляемое `member_count`; импорт `<workspace_id>/<group_id>`. Участник: один
+  пользователь на ресурс, импорт `<workspace_id>/<group_id>/<user_id>`. Привязка: встроенная `role` на
+  `resource_type` `workspace` | `project` (`resource_id` по умолчанию — `workspace_id` или проект провайдера) для
+  `subject_type` `user` | `group` | `service_account` (по `principal_id`); любое изменение пересоздаёт; импорт
+  `<workspace_id>/<binding_id>`. Работает во всех workspace, включая личные. Ключу нужны scopes `iam:read|write|delete`.
+  404 для всего workspace — ошибка, состояние сохраняется.
+- **Роли IAM (волна D)**: `h3_iam_role_binding` — сервисная (`s3.viewer`, `k8s.admin` …), примитивная (`viewer`,
+  `editor`, `admin`) или кастомная (`custom.<имя>`) роль пользователю, группе или сервисному аккаунту на workspace,
+  проект или один ресурс (`scope_type = "resource"`, `srn = "srn:h3:s3:<project>:bucket/logs"`); не меняется на месте,
+  вычисляемый `cedar`; импорт `<workspace_id>/<binding_id>`. `h3_iam_custom_role` — свой набор прав из каталога
+  (`<svc>:read|write|delete`, `k8s:kubeconfig`), меняется на месте, версия служит оптимистичной блокировкой (роль,
+  изменённую вне Terraform, нужно обновить через refresh), `role_id` для привязок; импорт `<workspace_id>/<name>`.
+  Data `h3_iam_role_catalog` (необязательный `kind`): каталог ролей и прав. Включается флагами h3iam для workspace:
+  без них API отвечает 404, провайдер сохраняет состояние.
+- **`h3_iam_policy`**: JSON-политика IAM workspace (`/api/iam/v1/workspaces/{ws}/policies`). `name`, `description` и
+  `policy` меняются на месте, вычисляемая `version`. `policy` — строка JSON (`jsonencode()`, `file()`, heredoc):
+  написание документа на сервере не даёт diff, смена только записи в конфигурации (например, jsonencode → heredoc)
+  ничего не отправляет. Проверки на plan без сети (объект JSON, 1–20 `statements`, 10 КБ); перед create и update
+  работает валидатор платформы (`policies:validate`): ошибки с путём в JSON останавливают apply, предупреждения
+  показываются. Импорт `<workspace_id>/<policy_id>`.
+- **`h3_iam_policy_attachment`**: привязка политики к `user`, `group` или `service_account` на `workspace` или `project`
+  (`scope_id` по умолчанию — `workspace_id` или проект провайдера); любое изменение пересоздаёт. Импорт
+  `<workspace_id>/<policy_id>/<attachment_id>`. Пока h3iam не включил политики для workspace, оба ресурса получают
+  404: провайдер сообщает об этом и сохраняет состояние.
+- **Блок провайдера `oidc {}`: CI-федерация (волна F)**. OIDC-токен задачи CI (GitLab `id_tokens`, GitHub Actions,
+  токен Kubernetes) обменивается через h3sts на сессионный ключ сервисного аккаунта и обновляется за 5 минут до
+  истечения. Включается и переменными `H3_OIDC_TOKEN` / `H3_OIDC_TOKEN_FILE`, если ключ не задан; `H3_SERVICE_ACCOUNT`,
+  `H3_FEDERATION_PROVIDER`, `H3_SESSION_TTL`. Проект сервисного аккаунта становится `project_id` по умолчанию. Работает,
+  когда платформа включит обмен (флаг h3sts).
+- **Nonce в подписи запросов (KMS3)**: каждая подписанная попытка, включая повторы, отправляет свой `X-H3-Nonce`
+  (32 hex из crypto/rand), он подписывается как `x-h3-nonce:<n>` после `x-h3-key-id`. Одинаковые запросы в одну
+  секунду больше не отклоняются как повтор. `H3_SIGN_NONCE=off` подписывает по-старому. Все сервисы pub принимают
+  nonce (проверено 13.12.2026).
+- **`h3_kms_key`** (KMS, PREVIEW, h3bao `/api/kms/v1`): ключ проекта — `name`, `algorithm` (`aes256-gcm` по умолчанию,
+  `rsa-3072`, `ecdsa-p256`; оба поля пересоздают ключ), `rotation_period` (автоматическая ротация, длительность Go
+  `24h`–`87600h`, не задано — выключена; меняется на месте, `720h` и `720h0m0s` из API не дают diff),
+  `deletion_protection` (по умолчанию `true`, на месте; удаление защищённого ключа падает с KEY_DELETION_PROTECTED и
+  подсказкой), вычисляемые `primary_version`, `min_decryption_version`, `versions`. Ротация платформой обновляет
+  вычисляемые значения без изменений в плане. Импорт `<project_id>/<name>`. Ключу нужны scopes `kms:read|write|delete`;
+  цена по Тарифам, п. 2.11.
+- **data `h3_kms_public_key`**: открытый ключ PEM асимметричного ключа KMS (`version` необязательна, по умолчанию
+  основная).
+- **`h3_alb`** (балансировщик L7, LB Advanced, HAProxy, `/api/loadbalancers/v1/advanced`): `listener` (http/https/tcp,
+  `rule` по host и path, сертификаты, редирект на https), `pool` (`member`, `health_check`, алгоритм, PROXY protocol,
+  sticky cookie, таймауты), `size` (dev, S–XL, на месте), `eip_id`, `white_ip`, `source_ranges`. Защита L7 меняется на
+  месте:
+  - `waf` (PREVIEW): OWASP CRS 4, `mode` detection/blocking/off, `paranoia` 1–2, `inbound_threshold`, `fail_close`,
+    `exclusion` правил CRS по id и префиксу пути; размер от S; бесплатно до объявления цены. Удаление блока выключает
+    WAF;
+  - `access_rule`: разрешить или запретить по CIDR клиента, стране (нужен GeoIP на платформе, иначе HTTP 400) и пути;
+  - `rate_limit`: запросов за период по адресу клиента или адресу и пути, сверх лимита 429.
+  Поля защиты отправляются, только если заданы, поэтому обычные ALB работают и с h3lb без них.
+- **WAF ALB, волна W1** (PREVIEW, платформа включает W1 для проекта, иначе HTTP 400): в `h3_alb` — `custom_rule`
+  (allow/block/count, `condition_json` — дерево and/or/not до 4 уровней по ip, country, asn, method, host, path, query,
+  queryParam, header, cookie, body, ja4, label; `response`, `add_header`, `labels`), именованные `list`
+  (ip/country/asn), блоки `rate_limit` с `key`, `condition_json`, `action` (block/count), `status` (429/403),
+  `ban_seconds`, `waf.ruleset_version` и `waf.managed_group`, `waf_profile_id` (несовместим со встроенными блоками
+  защиты; удаление отвязывает профиль). `condition_json` хранит запись из конфигурации: порядок ключей, пробелы и то,
+  что нормализует платформа, не дают diff. Значения по умолчанию (action block, status 429, ruleset `default`) не
+  отправляются. Геоданные: IP Geolocation by DB-IP (https://db-ip.com), CC BY 4.0.
+- **`h3_waf_profile`**: профиль защиты для нескольких ALB (`/api/loadbalancers/v1/waf-profiles`) с теми же блоками;
+  меняется на месте и заново применяется ко всем ALB с этим профилем (частичное применение — предупреждение),
+  вычисляемое `used_by`, удаление используемого профиля — 409. Импорт `<id>` или `<project_id>/<id>`.
+- **data `h3_waf_catalog`**: версии управляемых наборов правил (`default_version`) и группы правил для
+  `waf.ruleset_version` и `waf.managed_group`.
+- **`h3_database_pooler` `ro_fallback_to_primary`** (h3db, только `role = "ro"`): пока у базы нет готовой реплики,
+  пулер читает с мастера в режиме только чтения. Одно значение на все ro-пулеры базы; вычисляемое `ro_fallback_active`.
+  Оба поля есть и в data `h3_database_poolers`. Без включённой функции на платформе — RO_FALLBACK_UNAVAILABLE.
+- **Advanced Router (PREVIEW)**: `h3_router` (размеры `s`/`m`/`l`, `ha`, Elastic IP по `eip_id` (`eip_name` только для
+  чтения), подсеть роутера, ASN; любое изменение пересоздаёт роутер), `h3_router_vpn_connection` (IPsec IKEv2 или
+  WireGuard; удалённая сторона и `psk` меняются на месте, `psk` чувствительный и не читается обратно, вычисляемый
+  `local_public_key`), `h3_router_bgp_peer` (`password` чувствительный), `h3_router_route`, `h3_router_nat_rule` и data
+  `h3_router` с наблюдаемым состоянием (`stopped`/`stop_reason`, ВМ роутера, туннели со счётчиками трафика,
+  BGP-сессии с принятыми префиксами). Нужен API платформы `/api/ovn/v1/routers` (h3ovn, включается для проекта); до
+  этого ресурсы получают `404 ROUTERS_DISABLED`.
+
+### Fixed
+
+- **`h3_iam_policy_attachment`**, документация и примеры: сервисный аккаунт привязывается по `principal_id`
+  (`h3_service_account.<name>.principal_id`), а не по `id` (`sa-…`); h3iam ожидает UUID.
+
 ## [0.3.0] - 2026-11-24
 
 Upgrade guide: `docs/guides/migration-0.3.md`. Nothing in 0.3.0 requires recreating resources.

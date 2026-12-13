@@ -36,6 +36,9 @@ type Pooler struct {
 	UserParameters map[string]string `json:"userParameters"`
 	VPC            *PoolerVPC        `json:"vpc"`
 	Public         []PoolerPublic    `json:"public"`
+	// ro only (h3db TRD 40): read from the primary while there is no ready replica.
+	ROFallbackToPrimary bool `json:"roFallbackToPrimary"`
+	ROFallbackActive    bool `json:"roFallbackActive"`
 }
 
 // PoolerVPC is the listener of the pooler in the project VPC: mode port (on
@@ -104,6 +107,8 @@ type createPoolerRequest struct {
 	Parameters  map[string]string `json:"parameters,omitempty"`
 	VPC         *vpcRequest       `json:"vpc,omitempty"`
 	Public      *publicRequest    `json:"public,omitempty"`
+	// ROFallbackToPrimary: ro only.
+	ROFallbackToPrimary *bool `json:"roFallbackToPrimary,omitempty"`
 }
 
 // patchPoolerRequest is PATCH /{id}/poolers/{poolerId}: nil fields are not
@@ -116,11 +121,13 @@ type patchPoolerRequest struct {
 	Default     *bool             `json:"default,omitempty"`
 	VPC         *vpcRequest       `json:"vpc,omitempty"`
 	Public      *publicRequest    `json:"public,omitempty"`
+	// ROFallbackToPrimary: ro only.
+	ROFallbackToPrimary *bool `json:"roFallbackToPrimary,omitempty"`
 }
 
 func (p patchPoolerRequest) empty() bool {
 	return p.DisplayName == nil && p.Mode == nil && p.Instances == nil && len(p.Parameters) == 0 &&
-		p.Default == nil && p.VPC == nil && p.Public == nil
+		p.Default == nil && p.VPC == nil && p.Public == nil && p.ROFallbackToPrimary == nil
 }
 
 const (
@@ -292,7 +299,10 @@ var poolerErrorText = map[string]string{
 	"PUBLIC_NEEDS_EIP":  "public_port needs a public address of the database: set white_ip = true (and eip_id) on h3_database.",
 	"VPC_ADDRESS_UNAVAILABLE": "vpc_mode = \"port\" needs the VPC address of the database, which it does not have " +
 		"(the VPC address feature is off for the project). Use vpc_mode = \"address\" or \"none\".",
-	"POOLER_DISABLED":      "The connection pooler is not enabled on this platform.",
+	"POOLER_DISABLED":    "The connection pooler is not enabled on this platform.",
+	"RO_FALLBACK_NOT_RO": "ro_fallback_to_primary is an option of poolers with role = \"ro\" only.",
+	"RO_FALLBACK_UNAVAILABLE": "Reading from the primary without replicas (ro_fallback_to_primary) is not available " +
+		"for this project yet (h3db H3DB_RO_FALLBACK). Nothing was changed.",
 	"UNSUPPORTED_ENGINE":   "Connection poolers are available for PostgreSQL only.",
 	"DATABASE_NOT_RUNNING": "The database is not RUNNING. Wait until it runs and apply again.",
 	"CHANGE_IN_PROGRESS":   "Another change of the database or the pooler is in progress. Wait for it to finish and apply again.",

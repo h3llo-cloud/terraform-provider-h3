@@ -105,6 +105,8 @@ Requests are signed with HMAC-SHA256 using an API key (ID + secret) created in t
 | `h3_lb` | Load balancer | — (h3lb has no update yet) | `<project_id>/<id>` |
 | `h3_service_account` | Сервисный аккаунт проекта | `description`, `role`, `disabled` | `<project_id>/<sa_id>` |
 | `h3_service_account_key` | API-ключ сервисного аккаунта (секрет только при создании) | — | `<project_id>/<sa_id>/<key_id>` |
+| `h3_iam_policy` | JSON-политика IAM workspace (allow / deny, действия, SRN, условия) | `name`, `description`, `policy` | `<workspace_id>/<policy_id>` |
+| `h3_iam_policy_attachment` | Привязка политики к пользователю, группе или SA на workspace / проект | — | `<workspace_id>/<policy_id>/<attachment_id>` |
 | `h3_vm_images` (data) | Image catalog | | |
 | `h3_vm_image`, `h3_vm_placement_group` (data) | Custom image, placement group by id or name | | |
 | `h3_k8s_versions`, `h3_k8s_cluster`, `h3_k8s_kubeconfig`, `h3_k8s_node_pools` (data) | Kubernetes versions, cluster, kubeconfig, node pools | | |
@@ -139,6 +141,7 @@ All resources use the public API `https://api.h3llo.cloud` with an API key. As o
 | Kubernetes | `h3_k8s_*` | yes |
 | Load balancers | `h3_lb`, `h3_lbs` | yes |
 | Сервисные аккаунты, журнал IAM | `h3_service_account`, `h3_service_account_key`, `h3_service_accounts`, `h3_iam_audit_events` | yes (с 14.11.2026): ключу нужен scope `iam:read` (чтение и журнал), `iam:write` (создание и изменение), `iam:delete` (удаление, в том числе `terraform destroy`); `*` IAM не управляет. Ключ сервисного аккаунта читает IAM, но не управляет им |
+| JSON-политики IAM | `h3_iam_policy`, `h3_iam_policy_attachment` | pending: h3iam включает политики по workspace (до этого 404); те же scope `iam:*`. Решения политики меняют после перевода workspace в режим PDP |
 
 A pending service answers 404; the provider works with it as soon as the platform enables it, without a new release.
 

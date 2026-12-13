@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	crand "crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -32,6 +34,7 @@ type Client struct {
 	maxRetries int
 	userAgent  string
 	projectID  string
+	creds      Credentials // CI federation; nil = static keyID/secretKey
 }
 
 // Config - конфигурация клиента
@@ -45,6 +48,8 @@ type Config struct {
 	UserAgent  string
 	// ProjectID is the default project of resources and data sources that do not set project_id.
 	ProjectID string
+	// Credentials replaces KeyID/SecretKey (CI federation: refreshed session keys).
+	Credentials Credentials
 }
 
 // NewClient создает HTTP клиент с HMAC аутентификацией
@@ -56,7 +61,7 @@ func NewClient(cfg Config) (*Client, error) {
 	if err != nil || u.Scheme == "" || u.Host == "" {
 		return nil, fmt.Errorf("invalid API endpoint %q: expected a URL like %s", cfg.BaseURL, DefaultEndpoint)
 	}
-	if cfg.KeyID == "" || cfg.SecretKey == "" {
+	if cfg.Credentials == nil && (cfg.KeyID == "" || cfg.SecretKey == "") {
 		return nil, fmt.Errorf("HMAC credentials (key_id and secret_key) are required")
 	}
 
@@ -80,6 +85,7 @@ func NewClient(cfg Config) (*Client, error) {
 		},
 		maxRetries: cfg.MaxRetries,
 		projectID:  cfg.ProjectID,
+		creds:      cfg.Credentials,
 	}, nil
 }
 
@@ -305,6 +311,13 @@ func CanonicalQuery(params map[string]string) string {
 
 // signRequest добавляет HMAC подпись к запросу
 func (c *Client) signRequest(req *http.Request, canonicalQuery string, body []byte) error {
+	keyID, secretKey := c.keyID, c.secretKey
+	if c.creds != nil {
+		var err error
+		if keyID, secretKey, err = c.creds.Get(req.Context()); err != nil {
+			return err
+		}
+	}
 	// Timestamp
 	date := time.Now().UTC().Format(time.RFC3339)
 
@@ -315,7 +328,14 @@ func (c *Client) signRequest(req *http.Request, canonicalQuery string, body []by
 	// Canonical headers (должны быть отсортированы!)
 	signedHeaders := []string{
 		"x-h3-date:" + date,
-		"x-h3-key-id:" + c.keyID,
+		"x-h3-key-id:" + keyID,
+	}
+	// KMS3: свой nonce на каждую попытку (signRequest вызывается на каждую),
+	// поэтому одинаковые запросы в одну секунду h3ars не считает повтором.
+	nonce := ""
+	if NonceEnabled() {
+		nonce = NewNonce()
+		signedHeaders = append(signedHeaders, "x-h3-nonce:"+nonce)
 	}
 	sort.Strings(signedHeaders)
 	canonicalHeaders := strings.Join(signedHeaders, "\n")
@@ -330,15 +350,40 @@ func (c *Client) signRequest(req *http.Request, canonicalQuery string, body []by
 	}, "\n")
 
 	// HMAC signature
-	mac := hmac.New(sha256.New, []byte(c.secretKey))
+	mac := hmac.New(sha256.New, []byte(secretKey))
 	mac.Write([]byte(canonical))
 	signature := hex.EncodeToString(mac.Sum(nil))
 
 	// Добавляем заголовки
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-H3-Key-Id", c.keyID)
+	req.Header.Set("X-H3-Key-Id", keyID)
 	req.Header.Set("X-H3-Date", date)
 	req.Header.Set("X-H3-Signature", signature)
+	if nonce != "" {
+		req.Header.Set(NonceHeader, nonce)
+	}
 
 	return nil
+}
+
+// NonceHeader is the optional signed nonce of h3ars (KMS3).
+const NonceHeader = "X-H3-Nonce"
+
+// NewNonce returns 32 hex characters from crypto/rand.
+func NewNonce() string {
+	var b [16]byte
+	if _, err := crand.Read(b[:]); err != nil {
+		panic("crypto/rand: " + err.Error())
+	}
+	return hex.EncodeToString(b[:])
+}
+
+// NonceEnabled: H3_SIGN_NONCE=off (0, false, no) signs without X-H3-Nonce,
+// for an API that does not accept it yet.
+func NonceEnabled() bool {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("H3_SIGN_NONCE"))) {
+	case "off", "0", "false", "no":
+		return false
+	}
+	return true
 }

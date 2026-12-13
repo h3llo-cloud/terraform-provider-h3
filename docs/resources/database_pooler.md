@@ -76,6 +76,7 @@ output "pooler_endpoints" {
 - `paused` (Boolean) `true` pauses the pooler (PgBouncer `PAUSE`: clients stay connected, new queries wait); `false` resumes it. Changed in place.
 - `public_port` (Number) Port of the pooler on the public EIP of the database, 1024-65535; `0` removes the public listener. `5432` puts the pooler on the main port of the database (instead of PostgreSQL). Needs a public address of the database (`white_ip = true`, `PUBLIC_NEEDS_EIP`). Not set: no public listener on create, the current one later.
 - `public_via` (String) How the public port is set up on the EIP: `port-sources` (the default: a port of the database load balancer) or `service` (a separate load balancer on the same EIP). Changed in place.
+- `ro_fallback_to_primary` (Boolean) `role = "ro"` only. While the database has no ready replica (e.g. after a failover of a two-instance cluster) the pooler reads from the primary, read-only (`default_transaction_read_only = on`); all reads then load the primary. One value for every ro pooler of the database: setting it here changes the others too. Not set: the current value (a new ro pooler takes it from the database). Changed in place, no pod restart.
 - `vpc_mode` (String) Listener in the project VPC: `port` (a port on the VPC address of the database), `address` (an own VPC address of the pooler) or `none`. Not set: h3db chooses (`port` when the database has a VPC address); removing it from the configuration keeps the current value. Changed in place. Free of charge.
 - `vpc_port` (Number) Port of the VPC listener, 1024-65535. Not set: the h3db default (6432 for `rw`, 6433 for `ro`, 6434 for `r` with `vpc_mode = "port"`; 5432 with `address`). Not allowed with `vpc_mode = "none"`.
 
@@ -89,6 +90,7 @@ output "pooler_endpoints" {
 - `public_addresses` (Attributes List) Listeners of the pooler on the public EIP of the database. (see [below for nested schema](#nestedatt--public_addresses))
 - `public_endpoints` (List of String) `<ip>:<port>` of the pooler on the public EIP of the database.
 - `ready_instances` (Number) Ready PgBouncer pods.
+- `ro_fallback_active` (Boolean) `true` while the ro pooler reads from the primary (no ready replica).
 - `vpc_endpoint` (String) `<ip>:<port>` of the pooler in the VPC; null without a VPC listener.
 - `vpc_ip` (String) IP of the VPC listener; null without one.
 - `vpc_status` (String) State of the VPC listener: `assigned`, `pending` or `unavailable` (the address could not be set up, e.g. the database has no VPC address); null with `vpc_mode = "none"`.

@@ -38,6 +38,8 @@ type PoolerDSModel struct {
 	Phase               types.String `tfsdk:"phase"`
 	K8sName             types.String `tfsdk:"k8s_name"`
 	Adopted             types.Bool   `tfsdk:"adopted"`
+	ROFallbackToPrimary types.Bool   `tfsdk:"ro_fallback_to_primary"`
+	ROFallbackActive    types.Bool   `tfsdk:"ro_fallback_active"`
 	Parameters          types.Map    `tfsdk:"parameters"`
 	EffectiveParameters types.Map    `tfsdk:"effective_parameters"`
 	VPCMode             types.String `tfsdk:"vpc_mode"`
@@ -101,24 +103,26 @@ func (d *PoolersDataSource) Schema(_ context.Context, _ datasource.SchemaRequest
 			"poolers": schema.ListNestedAttribute{
 				Computed: true, MarkdownDescription: "Poolers, in the order h3db returns them",
 				NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
-					"pooler_id":            str("Pooler ID"),
-					"display_name":         str("Name shown in the console"),
-					"role":                 str("`rw`, `ro` or `r`"),
-					"mode":                 str("`session` or `transaction`"),
-					"instances":            num("PgBouncer pods requested"),
-					"ready_instances":      num("Ready PgBouncer pods"),
-					"default":              boolean("The default pooler of the database"),
-					"paused":               boolean("Paused (PgBouncer `PAUSE`)"),
-					"phase":                str("`READY`, `PROGRESSING`, `PAUSED` or `STOPPED`"),
-					"k8s_name":             str("Name of the Kubernetes Pooler object"),
-					"adopted":              boolean("Created outside h3db and taken over"),
-					"parameters":           strMap("Parameters set by the user"),
-					"effective_parameters": strMap("Parameters in effect"),
-					"vpc_mode":             str("`port`, `address` or `none`"),
-					"vpc_port":             num("Port of the VPC listener"),
-					"vpc_ip":               str("IP of the VPC listener"),
-					"vpc_status":           str("`assigned`, `pending` or `unavailable`"),
-					"vpc_endpoint":         str("`<ip>:<port>` in the VPC"),
+					"pooler_id":              str("Pooler ID"),
+					"display_name":           str("Name shown in the console"),
+					"role":                   str("`rw`, `ro` or `r`"),
+					"mode":                   str("`session` or `transaction`"),
+					"instances":              num("PgBouncer pods requested"),
+					"ready_instances":        num("Ready PgBouncer pods"),
+					"default":                boolean("The default pooler of the database"),
+					"paused":                 boolean("Paused (PgBouncer `PAUSE`)"),
+					"phase":                  str("`READY`, `PROGRESSING`, `PAUSED` or `STOPPED`"),
+					"k8s_name":               str("Name of the Kubernetes Pooler object"),
+					"adopted":                boolean("Created outside h3db and taken over"),
+					"ro_fallback_to_primary": boolean("ro: reads from the primary (read-only) while there is no ready replica"),
+					"ro_fallback_active":     boolean("ro: reads from the primary right now (no ready replica)"),
+					"parameters":             strMap("Parameters set by the user"),
+					"effective_parameters":   strMap("Parameters in effect"),
+					"vpc_mode":               str("`port`, `address` or `none`"),
+					"vpc_port":               num("Port of the VPC listener"),
+					"vpc_ip":                 str("IP of the VPC listener"),
+					"vpc_status":             str("`assigned`, `pending` or `unavailable`"),
+					"vpc_endpoint":           str("`<ip>:<port>` in the VPC"),
 					"public_addresses": schema.ListNestedAttribute{
 						Computed: true, MarkdownDescription: pub.MarkdownDescription,
 						NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
@@ -188,6 +192,7 @@ func poolerDS(dbID types.String, p *Pooler) PoolerDSModel {
 		PoolerID: m.PoolerID, DisplayName: m.DisplayName, Role: m.Role, Mode: m.Mode,
 		Instances: m.Instances, ReadyInstances: m.ReadyInstances, Default: m.Default, Paused: m.Paused,
 		Phase: m.Phase, K8sName: m.K8sName, Adopted: m.Adopted,
+		ROFallbackToPrimary: m.ROFallbackToPrimary, ROFallbackActive: m.ROFallbackActive,
 		Parameters: m.Parameters, EffectiveParameters: m.EffectiveParameters,
 		VPCMode: m.VPCMode, VPCPort: m.VPCPort, VPCIP: m.VPCIP, VPCStatus: m.VPCStatus, VPCEndpoint: m.VPCEndpoint,
 		PublicAddresses: m.PublicAddresses, PublicEndpoints: m.PublicEndpoints,

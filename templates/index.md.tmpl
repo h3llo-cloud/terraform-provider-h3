@@ -33,6 +33,41 @@ export H3_SECRET_KEY="<api key secret>"
 | `max_retries` | `H3_MAX_RETRIES` | `3` (`0` disables retries) |
 | `project_id` | `H3_PROJECT_ID` | — (default project of resources and data sources) |
 
+Every request carries a fresh random `X-H3-Nonce` that is part of the signature, so identical requests sent within
+one second (for example KMS encryption in a loop) are not rejected as replays (`REQUEST_REPLAYED`). Set
+`H3_SIGN_NONCE=off` to sign without it on an API that does not accept the header yet.
+
+## CI without stored keys (OIDC federation)
+
+A CI job can work without `key_id`/`secret_key`: the provider exchanges the job's OIDC token for a session key of a
+service account (15–60 minutes) and refreshes it 5 minutes before it expires. Trust is set up in the project
+(IAM → CI federation: a provider for your GitLab/GitHub and a binding «token conditions → service account»); write
+access is allowed only from protected branches or environments.
+
+```hcl
+provider "h3" {
+  oidc {
+    service_account = "sa-…" # or H3_SERVICE_ACCOUNT
+    # token_env  = "H3_OIDC_TOKEN"         # default
+    # token_file = "/var/run/secrets/h3/token"
+    # ttl        = 3600
+  }
+}
+```
+
+```yaml
+# .gitlab-ci.yml
+apply:
+  id_tokens:
+    H3_OIDC_TOKEN:
+      aud: https://api.h3llo.cloud/iam/federation/fp-…   # audience of the provider
+  rules: [{ if: $CI_COMMIT_REF_PROTECTED == "true" }]
+  script: [tofu init, tofu apply -auto-approve]
+```
+
+Without the block the same happens when `H3_OIDC_TOKEN` or `H3_OIDC_TOKEN_FILE` is set and no key is. An explicit key
+always wins. The project of the service account becomes the default `project_id`.
+
 ## Projects
 
 Every object belongs to a project. Set the default project once with `project_id` (or `H3_PROJECT_ID`) and omit

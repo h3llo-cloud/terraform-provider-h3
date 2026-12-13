@@ -49,6 +49,41 @@ export H3_SECRET_KEY="<api key secret>"
 | `max_retries` | `H3_MAX_RETRIES` | `3` (`0` disables retries) |
 | `project_id` | `H3_PROJECT_ID` | — (default project of resources and data sources) |
 
+Every request carries a fresh random `X-H3-Nonce` that is part of the signature, so identical requests sent within
+one second (for example KMS encryption in a loop) are not rejected as replays (`REQUEST_REPLAYED`). Set
+`H3_SIGN_NONCE=off` to sign without it on an API that does not accept the header yet.
+
+## CI without stored keys (OIDC federation)
+
+A CI job can work without `key_id`/`secret_key`: the provider exchanges the job's OIDC token for a session key of a
+service account (15–60 minutes) and refreshes it 5 minutes before it expires. Trust is set up in the project
+(IAM → CI federation: a provider for your GitLab/GitHub and a binding «token conditions → service account»); write
+access is allowed only from protected branches or environments.
+
+```hcl
+provider "h3" {
+  oidc {
+    service_account = "sa-…" # or H3_SERVICE_ACCOUNT
+    # token_env  = "H3_OIDC_TOKEN"         # default
+    # token_file = "/var/run/secrets/h3/token"
+    # ttl        = 3600
+  }
+}
+```
+
+```yaml
+# .gitlab-ci.yml
+apply:
+  id_tokens:
+    H3_OIDC_TOKEN:
+      aud: https://api.h3llo.cloud/iam/federation/fp-…   # audience of the provider
+  rules: [{ if: $CI_COMMIT_REF_PROTECTED == "true" }]
+  script: [tofu init, tofu apply -auto-approve]
+```
+
+Without the block the same happens when `H3_OIDC_TOKEN` or `H3_OIDC_TOKEN_FILE` is set and no key is. An explicit key
+always wins. The project of the service account becomes the default `project_id`.
+
 ## Projects
 
 Every object belongs to a project. Set the default project once with `project_id` (or `H3_PROJECT_ID`) and omit
@@ -89,6 +124,18 @@ Every resource can be imported; the page of each resource lists the ID format. T
 - `api_endpoint` (String) h3llo cloud API endpoint. Default: `https://api.h3llo.cloud`. Can also be set with the `H3_API_ENDPOINT` environment variable.
 - `key_id` (String, Sensitive) API key ID. Can also be set with the `H3_KEY_ID` environment variable (recommended).
 - `max_retries` (Number) Retries after a failed request (default: 3, env `H3_MAX_RETRIES`; `0` disables retries). Reads and deletes are retried on network errors and 429/5xx; creates (POST) only on 429/502/503/504, honoring `Retry-After`.
+- `oidc` (Block, Optional) CI federation: exchange the OIDC token of a CI job (GitLab `id_tokens`, GitHub Actions, projected Kubernetes token) for a session key of a service account (15–60 min), refreshed 5 minutes before it expires. Trust is configured in the project (IAM → CI federation). Used when no `key_id`/`secret_key` (or `H3_KEY_ID`) is set; without the block the same happens when `H3_OIDC_TOKEN` or `H3_OIDC_TOKEN_FILE` is set. (see [below for nested schema](#nestedblock--oidc))
 - `project_id` (String) Default project (UUID) of resources and data sources that do not set `project_id`. Can also be set with the `H3_PROJECT_ID` environment variable. Changing it later does not move existing resources: they keep the project recorded in state.
 - `secret_key` (String, Sensitive) API key secret used to sign requests (HMAC-SHA256). Can also be set with the `H3_SECRET_KEY` environment variable (recommended).
 - `timeout` (Number) Timeout of a single HTTP request in seconds (default: 30, env `H3_TIMEOUT`). Waiting for resources to become ready is not limited by it.
+
+<a id="nestedblock--oidc"></a>
+### Nested Schema for `oidc`
+
+Optional:
+
+- `provider_id` (String) Federation provider `fp-…` (env `H3_FEDERATION_PROVIDER`). Needed only when the token has several audiences.
+- `service_account` (String) Service account `sa-…` (env `H3_SERVICE_ACCOUNT`). Needed when bindings of several accounts match the token.
+- `token_env` (String) Environment variable with the token. Default: `H3_OIDC_TOKEN`.
+- `token_file` (String) File with the token, re-read on every exchange. Default: env `H3_OIDC_TOKEN_FILE`.
+- `ttl` (Number) Session key lifetime in seconds, 900…3600 (env `H3_SESSION_TTL`; default: the maximum of the binding). A long apply refreshes the key; the CI token itself must still be valid (GitLab: job timeout).

@@ -32,6 +32,10 @@ func BuildCanonicalRequest(r *http.Request, body []byte) string {
 		"x-h3-date:" + r.Header.Get("X-H3-Date"),
 		"x-h3-key-id:" + r.Header.Get("X-H3-Key-Id"),
 	}
+	// h3ars signs X-H3-Nonce only when present (KMS3).
+	if n := r.Header.Get("X-H3-Nonce"); n != "" {
+		signedHeaders = append(signedHeaders, "x-h3-nonce:"+n)
+	}
 	sort.Strings(signedHeaders)
 	canonicalHeaders := strings.Join(signedHeaders, "\n")
 

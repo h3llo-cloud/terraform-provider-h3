@@ -212,3 +212,22 @@ func TestApplyPooler(t *testing.T) {
 		t.Errorf("third: %v %v", m.Parameters, m.VPCPort)
 	}
 }
+
+func TestROFallbackToPrimary(t *testing.T) {
+	m := PoolerResourceModel{DatabaseID: types.StringValue("db-1"), Parameters: types.MapNull(types.StringType)}
+	m.applyPooler(&Pooler{ID: "ro", Role: "ro", ROFallbackToPrimary: true, ROFallbackActive: true})
+	if !m.ROFallbackToPrimary.ValueBool() || !m.ROFallbackActive.ValueBool() {
+		t.Fatalf("model: %v %v", m.ROFallbackToPrimary, m.ROFallbackActive)
+	}
+	state := m
+	plan := m
+	plan.ROFallbackToPrimary = types.BoolValue(false)
+	p, d := patchFor(t.Context(), &plan, &state)
+	if d.HasError() || p.ROFallbackToPrimary == nil || *p.ROFallbackToPrimary || p.empty() {
+		t.Fatalf("patch off: %+v %v", p, d)
+	}
+	plan.ROFallbackToPrimary = types.BoolUnknown()
+	if p, _ := patchFor(t.Context(), &plan, &state); p.ROFallbackToPrimary != nil {
+		t.Fatal("unknown (not configured) must not be sent")
+	}
+}

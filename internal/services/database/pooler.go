@@ -67,6 +67,8 @@ type PoolerResourceModel struct {
 	ReadyInstances      types.Int64  `tfsdk:"ready_instances"`
 	EffectiveParameters types.Map    `tfsdk:"effective_parameters"`
 	Adopted             types.Bool   `tfsdk:"adopted"`
+	ROFallbackToPrimary types.Bool   `tfsdk:"ro_fallback_to_primary"`
+	ROFallbackActive    types.Bool   `tfsdk:"ro_fallback_active"`
 	VPCIP               types.String `tfsdk:"vpc_ip"`
 	VPCStatus           types.String `tfsdk:"vpc_status"`
 	VPCEndpoint         types.String `tfsdk:"vpc_endpoint"`
@@ -158,6 +160,19 @@ func (r *PoolerResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				MarkdownDescription: "The default pooler of the database (`rw` only; exactly one). It is the pooler of the " +
 					"older `/pooler` API and of `h3 db pooler get`. Setting `true` moves the flag from the other pooler, whose " +
 					"`default` reads `false` on its next refresh; do not set `true` on two poolers. Not set: chosen by h3db.",
+			},
+			"ro_fallback_to_primary": schema.BoolAttribute{
+				Optional: true, Computed: true,
+				PlanModifiers: []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
+				MarkdownDescription: "`role = \"ro\"` only. While the database has no ready replica (e.g. after a failover " +
+					"of a two-instance cluster) the pooler reads from the primary, read-only (`default_transaction_read_only " +
+					"= on`); all reads then load the primary. One value for every ro pooler of the database: setting it here " +
+					"changes the others too. Not set: the current value (a new ro pooler takes it from the database). " +
+					"Changed in place, no pod restart.",
+			},
+			"ro_fallback_active": schema.BoolAttribute{
+				Computed:            true,
+				MarkdownDescription: "`true` while the ro pooler reads from the primary (no ready replica).",
 			},
 			"paused": schema.BoolAttribute{
 				Optional: true, Computed: true, Default: booldefault.StaticBool(false),
@@ -274,6 +289,10 @@ func validatePoolerConfig(ctx context.Context, cfg *PoolerResourceModel, diags *
 	}
 	if known(cfg.Default) && cfg.Default.ValueBool() && known(cfg.Role) && cfg.Role.ValueString() != "rw" {
 		attrErr("default", "Invalid default", errors.New("default = true is allowed for a pooler with role = \"rw\" only"))
+	}
+	if known(cfg.ROFallbackToPrimary) && cfg.ROFallbackToPrimary.ValueBool() && known(cfg.Role) && cfg.Role.ValueString() != "ro" {
+		attrErr("ro_fallback_to_primary", "Invalid ro_fallback_to_primary",
+			errors.New("ro_fallback_to_primary = true is allowed for a pooler with role = \"ro\" only"))
 	}
 	if known(cfg.VPCMode) && !oneOf(cfg.VPCMode.ValueString(), vpcModes) {
 		attrErr("vpc_mode", "Invalid vpc_mode", fmt.Errorf("vpc_mode %q must be port, address or none", cfg.VPCMode.ValueString()))
@@ -432,6 +451,8 @@ func (m *PoolerResourceModel) applyPooler(p *Pooler) {
 	m.ReadyInstances = types.Int64Value(p.ReadyInstances)
 	m.EffectiveParameters = mapValue(p.Parameters)
 	m.Adopted = types.BoolValue(p.Adopted)
+	m.ROFallbackToPrimary = types.BoolValue(p.ROFallbackToPrimary)
+	m.ROFallbackActive = types.BoolValue(p.ROFallbackActive)
 
 	m.VPCMode, m.VPCPort = types.StringValue(vpcModeNone), types.Int64Null()
 	m.VPCIP, m.VPCStatus, m.VPCEndpoint = types.StringNull(), types.StringNull(), types.StringNull()
@@ -637,6 +658,10 @@ func (r *PoolerResource) Create(ctx context.Context, req resource.CreateRequest,
 	if port := common.KnownInt64(plan.PublicPort); port > 0 {
 		body.Public = &publicRequest{Port: port, Via: common.KnownString(plan.PublicVia)}
 	}
+	if known(plan.ROFallbackToPrimary) && plan.ROFallbackToPrimary.ValueBool() {
+		v := true
+		body.ROFallbackToPrimary = &v
+	}
 	if err := r.client.Do(ctx, "POST", poolersPath(dbID), nil, body, nil); err != nil {
 		resp.Diagnostics.AddError(poolerErrorDiag("creating database pooler", err))
 		return
@@ -687,6 +712,10 @@ func (m *PoolerResourceModel) nullUnknowns() {
 	if m.Default.IsUnknown() {
 		m.Default = types.BoolNull()
 	}
+	if m.ROFallbackToPrimary.IsUnknown() {
+		m.ROFallbackToPrimary = types.BoolNull()
+	}
+	m.ROFallbackActive = types.BoolNull()
 	m.K8sName, m.Phase = types.StringNull(), types.StringNull()
 	m.VPCIP, m.VPCStatus, m.VPCEndpoint = types.StringNull(), types.StringNull(), types.StringNull()
 	m.ReadyInstances = types.Int64Null()
@@ -752,6 +781,10 @@ func patchFor(ctx context.Context, plan, state *PoolerResourceModel) (patchPoole
 	if known(plan.Default) && !plan.Default.Equal(state.Default) {
 		v := plan.Default.ValueBool()
 		p.Default = &v
+	}
+	if known(plan.ROFallbackToPrimary) && !plan.ROFallbackToPrimary.Equal(state.ROFallbackToPrimary) {
+		v := plan.ROFallbackToPrimary.ValueBool()
+		p.ROFallbackToPrimary = &v
 	}
 	if (known(plan.VPCMode) && !plan.VPCMode.Equal(state.VPCMode)) || (known(plan.VPCPort) && !plan.VPCPort.Equal(state.VPCPort)) {
 		p.VPC = vpcFor(plan)

@@ -1,0 +1,37 @@
+---
+page_title: "{{.Name}} {{.Type}} - {{.RenderedProviderName}}"
+subcategory: ""
+description: |-
+{{ .Description | plainmarkdown | trimspace | prefixlines "  " }}
+---
+
+# {{.Name}} ({{.Type}})
+
+~> **PREVIEW.** Advanced Router is a preview feature, enabled per project on request. Until then the API answers
+`404 ROUTERS_DISABLED`.
+
+{{ .Description | trimspace }}
+
+## Sizes, limits and price
+
+| `size` | Router VM | Tunnels | BGP | ₽ per month incl. VAT, without / with `ha` |
+|---|---|---:|---|---|
+| `s` | 1 vCPU / 1 GiB | 10 | no | 1 490 / 2 390 |
+| `m` | 2 vCPU / 2 GiB | 50 | yes | 2 990 / 4 790 |
+| `l` | 4 vCPU / 4 GiB | 200 | yes | 5 990 / 9 590 |
+
+- One router per VPC; up to 16 BGP peers (`max_prefixes` up to 1 000 per peer), 64 NAT rules, 32 `remote_prefixes`
+  per tunnel.
+- Traffic and tunnels within the size limit are not billed separately; the Elastic IP is billed at the IP tariff.
+- The router management network `100.101.0.0/16` and other platform ranges cannot be used for the router subnet,
+  remote prefixes or NAT targets.
+
+## Example Usage
+
+{{ tffile "examples/resources/h3_router/resource.tf" }}
+
+{{ .SchemaMarkdown | trimspace }}
+
+## Import
+
+{{ codefile "shell" "examples/resources/h3_router/import.sh" }}
