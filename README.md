@@ -92,6 +92,7 @@ Requests are signed with HMAC-SHA256 using an API key (ID + secret) created in t
 | `h3_database` | PostgreSQL / MariaDB | `cpu`, `memory` (restart), `size` (grow only), `white_ip` | `<id>` |
 | `h3_database_pooler` | PgBouncer pooler of a PostgreSQL database (several per database) | `display_name`, `mode`, `instances`, `default`, `paused`, `parameters`, `vpc_mode`/`vpc_port`, `public_port`/`public_via` | `<database_id>/<pooler_id>` |
 | `h3_s3_bucket` | S3 bucket | — | `<project_id>/<name>` |
+| `h3_s3_access_key` | S3 access key with its own access level, bucket scope and expiry (secret only after create) | `name`, `description`, `access`, `scope`, `expires_at`, `enabled` | `<project_id>/<key_id>` |
 | `h3_ssh_key` | SSH public key | — | `<id>` |
 | `h3_security_group` | Security group (stateful firewall) | `name`, `description`, `rule` | `<id>` |
 | `h3_security_group_rule` | One rule of a security group | — | `<security_group_id>/<rule_id>` |
@@ -136,6 +137,7 @@ All resources use the public API `https://api.h3llo.cloud` with an API key. As o
 | Databases | `h3_database`, `h3_database_user` (replicas, autoscale, users) | yes |
 | Database poolers | `h3_database_pooler`, `h3_database_poolers` | pending |
 | S3 | `h3_s3_bucket` | yes |
+| S3 access keys | `h3_s3_access_key` | pending: h3s3 `feat/s3-access-keys-v2` behind `H3S3_ACCESS_KEYS_ENABLED` (until then 503 `FEATURE_DISABLED`); the API key needs both `s3-keys:<level>` and `s3:<level>` (read, write, delete); `*` and `s3:*` alone do not grant them |
 | SSH keys | `h3_ssh_key` | being restored: create keys in the console, use their ids in `h3_vm.ssh_key_ids` |
 | DNS | `h3_dns_*`, `h3_dns_nameservers` | yes |
 | Kubernetes | `h3_k8s_*` | yes |

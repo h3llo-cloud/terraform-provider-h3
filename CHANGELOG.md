@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-13
+
+Ключи доступа S3 с уровнем доступа, областью и сроком действия.
+
+### Added
+
+- **`h3_s3_access_key`** (новый, h3s3 `/api/s3/v1/projects/{project_id}/keys`, нужен h3s3 с флагом
+  `H3S3_ACCESS_KEYS_ENABLED`): ключ доступа S3 проекта со своим `access` (`full`, `read_only`, `write_only`,
+  `read_write`), `scope` (`type` `all` | `buckets` (1–20) | `prefix` (один бакет и `prefix`)), `expires_at`,
+  `description`, `enabled` (выключить/включить) — всё меняется на месте через PATCH, секрет остаётся;
+  `ignore_public_acls` (задаётся при создании) и `project_id` пересоздают ключ. Вычисляемые `key_id`,
+  `access_key_id`, `permissions`, `status`, `created_at`, `endpoint_url`; `secret_access_key` (sensitive) — только
+  после создания, после импорта пустой. Destroy сразу отзывает ключ. Ключ, отозванный вне Terraform, планируется
+  заново; изменение истёкшего ключа его пересоздаёт. Create отправляет `Idempotency-Key`: если повтор встречает ключ,
+  созданный потерянной первой попыткой (409 с `key_id`), этот ключ отзывается, а apply падает с подсказкой «apply
+  again». Импорт `<project_id>/<key_id>`. Ключу API нужны оба scope: `s3-keys:<уровень>` и `s3:<уровень>` (read, write,
+  delete; h3ars проверяет `s3:<уровень>` по пути); одних `*` и `s3:*` недостаточно.
+
 ## [0.4.0] - 2026-12-13
 
 IAM в Terraform: группы, привязки ролей, политики, роли на ресурс и кастомные роли, CI-федерация по OIDC. Группы,

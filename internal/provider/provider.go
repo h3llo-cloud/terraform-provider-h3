@@ -273,6 +273,7 @@ func (p *H3Provider) Resources(ctx context.Context) []func() resource.Resource {
 		net.NewOVNNetworkResource,
 		net.NewOVNEIPResource,
 		s3.NewBucketResource,
+		s3.NewAccessKeyResource,
 		ssh.NewSSHKeyResource,
 		dns.NewZoneResource,
 		dns.NewRecordSetResource,

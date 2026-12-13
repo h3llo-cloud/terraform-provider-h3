@@ -19,6 +19,26 @@ resource "h3_s3_bucket" "data" {
   name       = "my-data-bucket"
 }
 
+# A key of its own for an application: read and upload in the data bucket, no delete.
+resource "h3_s3_access_key" "app" {
+  project_id = var.project_id
+  name       = "app-data"
+  access     = "read_write"
+  scope = {
+    type    = "buckets"
+    buckets = [h3_s3_bucket.data.name]
+  }
+}
+
+output "app_access_key_id" {
+  value = h3_s3_access_key.app.access_key_id
+}
+
+output "app_secret_access_key" {
+  value     = h3_s3_access_key.app.secret_access_key
+  sensitive = true
+}
+
 resource "h3_s3_bucket" "media" {
   project_id = var.project_id
   name       = "my-media-bucket"
